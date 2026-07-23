@@ -1,8 +1,8 @@
 {
-  "source_video": "data\\raw\\clip3.mp4",
+  "source_video": "data/raw/clip3.mp4",
   "video_duration_seconds": 29.03,
-  "target_duration_seconds": 45.0,
-  "general_instructions": "Remove any awkward silences or dead air throughout. Make it feel fast and energetic.",
+  "target_duration_seconds": null,
+  "general_instructions": "keep it energetic",
   "commands": [
     {
       "timestamp": 0.0,
@@ -26,7 +26,7 @@
       "timestamp": 2.0,
       "action": "zoom_in",
       "parameters": {
-        "duration_seconds": 0.5
+        "duration": 0.5
       }
     },
     {
@@ -36,13 +36,6 @@
         "reason": "auto_silence_removal",
         "gap_end": 7.1,
         "gap_duration": 1.81
-      }
-    },
-    {
-      "timestamp": 7.8,
-      "action": "add_audio",
-      "parameters": {
-        "audio_file": "whoosh_sound.mp3"
       }
     },
     {
