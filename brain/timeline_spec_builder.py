@@ -9,15 +9,32 @@ Timeline Spec the Executor can follow mechanically with zero interpretation.
 Two real jobs happen here:
 
 1. SEGMENT CALCULATION
-   Silence-removal "cut" commands (the ones with a gap_end) get treated as
-   real deletions. This stage inverts those against the full video duration
-   to produce a final list of segments to actually KEEP.
+   Silence-removal "cut" commands (the ones with a gap_end), and now also
+   trim_start / trim_end commands, get treated as real deletions. This stage
+   inverts those against the full video duration to produce a final list of
+   segments to actually KEEP.
 
 2. TIMESTAMP REMAPPING
    Once segments are removed, everything after a removed gap shifts earlier
-   in the final video. Every effect command (zoom_in, add_audio, etc.) gets
-   a "new_timestamp" calculated to match its correct position in the FINAL,
-   shortened timeline — not just its original position.
+   in the final video. Every remaining effect command (zoom_in, add_audio,
+   etc.) gets a "new_timestamp" calculated to match its correct position in
+   the FINAL, shortened timeline — not just its original position.
+
+TRIM HANDLING:
+trim_start at timestamp t means "remove everything before t" -> converted to
+a removal range {start: 0.0, end: t}.
+trim_end at timestamp t means "remove everything after t" -> converted to a
+removal range {start: t, end: total_duration}.
+These are added to the same removal_ranges list as silence-gap cuts, so the
+existing interval-merge logic in build_segments_to_keep handles them (and
+any overlap with silence gaps or other trims) with no special-casing needed.
+trim_start/trim_end are therefore NEVER passed through as effect commands —
+they never reach the executor as windowed effects, since they aren't a
+"do something to a slice of kept footage" operation, they're a "this footage
+is not kept at all" decision, same category as a silence-gap cut.
+Timestamps are clamped into [0, total_duration] defensively in case Gemini
+or the user gives an out-of-range value; this is never a silent guess about
+WHAT to trim, only a safety clamp on a timestamp that's already given.
 
 KNOWN ASSUMPTION (flagged on purpose, not hidden):
 Explicit "cut" commands WITHOUT a gap_end (i.e. not auto-silence-removal)
@@ -126,17 +143,29 @@ def build_timeline_spec(creative_plan_path):
     editorial_cut_points = []
 
     for cmd in all_commands:
-        if cmd["action"] == "cut" and "gap_end" in cmd.get("parameters", {}):
+        action = cmd["action"]
+
+        if action == "cut" and "gap_end" in cmd.get("parameters", {}):
             removal_ranges.append({
                 "start": cmd["timestamp"],
                 "end": cmd["parameters"]["gap_end"],
             })
-        elif cmd["action"] == "cut":
+        elif action == "cut":
             editorial_cut_points.append({
                 "original_timestamp": cmd["timestamp"],
                 "note": "Explicit cut with no defined range — not deleted. "
                         "Reserved for future multi-clip logic.",
             })
+        elif action == "trim_start":
+            # "Remove everything before this timestamp" -> a removal range
+            # from the very start of the video up to the timestamp.
+            trim_point = max(0.0, min(cmd["timestamp"], total_duration))
+            removal_ranges.append({"start": 0.0, "end": trim_point})
+        elif action == "trim_end":
+            # "Remove everything after this timestamp" -> a removal range
+            # from the timestamp to the very end of the video.
+            trim_point = max(0.0, min(cmd["timestamp"], total_duration))
+            removal_ranges.append({"start": trim_point, "end": total_duration})
         else:
             effect_commands.append(cmd)
 

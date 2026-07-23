@@ -1,0 +1,39 @@
+{
+  "rendered_video": "data\\output\\clip3_final.mp4",
+  "overall_status": "WARN",
+  "checks": {
+    "file_integrity": {
+      "status": "PASS",
+      "detail": "File opens and frames are readable at start, middle, and end.",
+      "duration_seconds": 21.0,
+      "resolution": [
+        1280,
+        720
+      ],
+      "has_audio": true
+    },
+    "duration_accuracy": {
+      "status": "PASS",
+      "detail": "Rendered duration 21.0s matches expected 21.0s."
+    },
+    "target_duration": {
+      "status": "PASS",
+      "detail": "No target_duration_seconds was specified \u2014 nothing to check."
+    },
+    "aspect_ratio": {
+      "status": "WARN",
+      "detail": "Resolution 1280x720 (ratio 1.778) is not 9:16 vertical. This tool is scoped to vertical Reels/Shorts output \u2014 check the source footage's orientation/crop."
+    },
+    "audio_presence": {
+      "status": "PASS",
+      "detail": "Source had audio and rendered output still has audio."
+    },
+    "manual_review_items": {
+      "status": "WARN",
+      "detail": "1 item(s) need manual review.",
+      "items": [
+        "Explicit cut at original t=8s (new t=3.96s) was flagged but NOT deleted from the footage \u2014 no range was given for it. Review manually."
+      ]
+    }
+  }
+}

@@ -32,17 +32,17 @@
   "effects": [
     {
       "action": "zoom_in",
-      "original_timestamp": 2.0,
+      "original_timestamp": 2,
       "new_timestamp": 0.22,
       "parameters": {
-        "duration": 0.5
+        "duration_seconds": 0.5
       },
       "timestamp_was_clamped": true
     }
   ],
   "editorial_cut_points": [
     {
-      "original_timestamp": 8.0,
+      "original_timestamp": 8,
       "note": "Explicit cut with no defined range \u2014 not deleted. Reserved for future multi-clip logic.",
       "new_timestamp": 3.96,
       "timestamp_was_clamped": false

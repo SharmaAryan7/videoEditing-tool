@@ -20,6 +20,16 @@ Expected input:
 
 Expected output:
     A JSON file in data/specs/, containing a structured list of commands.
+
+KNOWN LIMITATION (documented, not hidden):
+Gemini occasionally returns malformed JSON (e.g. a missing closing brace on
+a nested object) even when asked for JSON-only output. Two mitigations are
+applied: (1) response_mime_type="application/json" is set on the generation
+config, which puts the model into a stricter JSON-output mode and reduces
+(but does not eliminate) malformed responses; (2) the generate+parse step is
+retried up to MAX_ATTEMPTS times before giving up. If all attempts fail, the
+original ValueError behavior (raising with the last raw response attached)
+is preserved — nothing is silently guessed or repaired.
 """
 
 import os
@@ -31,6 +41,7 @@ import google.generativeai as genai
 load_dotenv()
 
 SPECS_DIR = os.path.join("data", "specs")
+MAX_ATTEMPTS = 3
 
 # The fixed vocabulary of actions our system currently understands.
 # This list matters a lot — the model is instructed to only ever use these
@@ -95,6 +106,10 @@ def enhance_prompt(raw_prompt, output_filename="enhanced_prompt.json"):
     """
     Sends the user's raw prompt to Gemini and returns the structured
     command JSON, also saving it to data/specs/.
+
+    Retries the generate+parse step up to MAX_ATTEMPTS times if Gemini
+    returns invalid JSON, since this is a known occasional flake in Gemini's
+    output (see module docstring). Only raises after all attempts fail.
     """
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key:
@@ -107,21 +122,33 @@ def enhance_prompt(raw_prompt, output_filename="enhanced_prompt.json"):
     model = genai.GenerativeModel(
         model_name="gemini-2.5-flash",
         system_instruction=SYSTEM_INSTRUCTION,
+        generation_config={"response_mime_type": "application/json"},
     )
 
-    print("Sending prompt to Gemini for parsing...")
-    response = model.generate_content(raw_prompt)
-    raw_text = response.text.strip()
+    last_raw_text = None
+    last_error = None
 
-    # Safety net: strip markdown code fences if the model adds them anyway
-    cleaned_text = re.sub(r"^```json\s*|\s*```$", "", raw_text, flags=re.MULTILINE).strip()
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        print(f"Sending prompt to Gemini for parsing (attempt {attempt}/{MAX_ATTEMPTS})...")
+        response = model.generate_content(raw_prompt)
+        raw_text = response.text.strip()
+        last_raw_text = raw_text
 
-    try:
-        structured_data = json.loads(cleaned_text)
-    except json.JSONDecodeError as e:
+        # Safety net: strip markdown code fences if the model adds them anyway
+        cleaned_text = re.sub(r"^```json\s*|\s*```$", "", raw_text, flags=re.MULTILINE).strip()
+
+        try:
+            structured_data = json.loads(cleaned_text)
+            break
+        except json.JSONDecodeError as e:
+            last_error = e
+            print(f"⚠️  Attempt {attempt} returned invalid JSON, "
+                  f"{'retrying' if attempt < MAX_ATTEMPTS else 'giving up'}...")
+    else:
         raise ValueError(
-            f"Gemini did not return valid JSON. Raw response was:\n{raw_text}"
-        ) from e
+            f"Gemini did not return valid JSON after {MAX_ATTEMPTS} attempts. "
+            f"Last raw response was:\n{last_raw_text}"
+        ) from last_error
 
     os.makedirs(SPECS_DIR, exist_ok=True)
     output_path = os.path.join(SPECS_DIR, output_filename)

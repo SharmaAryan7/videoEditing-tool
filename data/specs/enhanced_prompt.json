@@ -2,20 +2,20 @@
   "target_duration_seconds": null,
   "commands": [
     {
-      "timestamp": 2.0,
-      "action": "zoom_in",
-      "parameters": {
-        "duration": 0.5
-      }
-    },
-    {
-      "timestamp": 8.0,
-      "action": "cut",
+      "timestamp": 0,
+      "action": "remove_silence",
       "parameters": {}
     },
     {
-      "timestamp": 0.0,
-      "action": "remove_silence",
+      "timestamp": 2,
+      "action": "zoom_in",
+      "parameters": {
+        "duration_seconds": 0.5
+      }
+    },
+    {
+      "timestamp": 8,
+      "action": "cut",
       "parameters": {}
     }
   ],
