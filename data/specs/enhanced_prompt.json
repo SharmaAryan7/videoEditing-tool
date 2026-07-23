@@ -1,0 +1,26 @@
+{
+  "target_duration_seconds": 45.0,
+  "commands": [
+    {
+      "timestamp": 2.0,
+      "action": "zoom_in",
+      "parameters": {
+        "duration_seconds": 0.5
+      }
+    },
+    {
+      "timestamp": 7.8,
+      "action": "add_audio",
+      "parameters": {
+        "audio_file": "whoosh_sound.mp3"
+      }
+    },
+    {
+      "timestamp": 8.0,
+      "action": "cut",
+      "parameters": {}
+    }
+  ],
+  "unmapped_instructions": [],
+  "general_instructions": "Remove any awkward silences or dead air throughout. Make it feel fast and energetic."
+}

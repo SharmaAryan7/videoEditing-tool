@@ -1,0 +1,62 @@
+{
+  "source_video": "data\\raw\\clip3.mp4",
+  "original_duration_seconds": 29.03,
+  "final_duration_seconds": 21.0,
+  "target_duration_seconds": 45.0,
+  "segments_to_keep": [
+    {
+      "start": 0.77,
+      "end": 0.99
+    },
+    {
+      "start": 2.45,
+      "end": 5.29
+    },
+    {
+      "start": 7.1,
+      "end": 13.45
+    },
+    {
+      "start": 14.74,
+      "end": 20.04
+    },
+    {
+      "start": 21.32,
+      "end": 24.06
+    },
+    {
+      "start": 25.48,
+      "end": 29.03
+    }
+  ],
+  "effects": [
+    {
+      "action": "zoom_in",
+      "original_timestamp": 2.0,
+      "new_timestamp": 0.22,
+      "parameters": {
+        "duration_seconds": 0.5
+      },
+      "timestamp_was_clamped": true
+    },
+    {
+      "action": "add_audio",
+      "original_timestamp": 7.8,
+      "new_timestamp": 3.76,
+      "parameters": {
+        "audio_file": "whoosh_sound.mp3"
+      },
+      "timestamp_was_clamped": false
+    }
+  ],
+  "editorial_cut_points": [
+    {
+      "original_timestamp": 8.0,
+      "note": "Explicit cut with no defined range \u2014 not deleted. Reserved for future multi-clip logic.",
+      "new_timestamp": 3.96,
+      "timestamp_was_clamped": false
+    }
+  ],
+  "general_instructions": "Remove any awkward silences or dead air throughout. Make it feel fast and energetic.",
+  "unmapped_instructions": []
+}

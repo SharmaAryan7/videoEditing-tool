@@ -1,0 +1,89 @@
+{
+  "source_video": "data\\raw\\clip3.mp4",
+  "video_duration_seconds": 29.03,
+  "target_duration_seconds": 45.0,
+  "general_instructions": "Remove any awkward silences or dead air throughout. Make it feel fast and energetic.",
+  "commands": [
+    {
+      "timestamp": 0.0,
+      "action": "cut",
+      "parameters": {
+        "reason": "auto_silence_removal",
+        "gap_end": 0.77,
+        "gap_duration": 0.77
+      }
+    },
+    {
+      "timestamp": 0.99,
+      "action": "cut",
+      "parameters": {
+        "reason": "auto_silence_removal",
+        "gap_end": 2.45,
+        "gap_duration": 1.46
+      }
+    },
+    {
+      "timestamp": 2.0,
+      "action": "zoom_in",
+      "parameters": {
+        "duration_seconds": 0.5
+      }
+    },
+    {
+      "timestamp": 5.29,
+      "action": "cut",
+      "parameters": {
+        "reason": "auto_silence_removal",
+        "gap_end": 7.1,
+        "gap_duration": 1.81
+      }
+    },
+    {
+      "timestamp": 7.8,
+      "action": "add_audio",
+      "parameters": {
+        "audio_file": "whoosh_sound.mp3"
+      }
+    },
+    {
+      "timestamp": 8.0,
+      "action": "cut",
+      "parameters": {}
+    },
+    {
+      "timestamp": 13.45,
+      "action": "cut",
+      "parameters": {
+        "reason": "auto_silence_removal",
+        "gap_end": 14.74,
+        "gap_duration": 1.29
+      }
+    },
+    {
+      "timestamp": 20.04,
+      "action": "cut",
+      "parameters": {
+        "reason": "auto_silence_removal",
+        "gap_end": 21.32,
+        "gap_duration": 1.28
+      }
+    },
+    {
+      "timestamp": 24.06,
+      "action": "cut",
+      "parameters": {
+        "reason": "auto_silence_removal",
+        "gap_end": 25.48,
+        "gap_duration": 1.42
+      }
+    }
+  ],
+  "unmapped_instructions": [],
+  "silence_gaps_skipped_due_to_conflict": [
+    {
+      "start": 8.66,
+      "end": 10.24,
+      "duration": 1.58
+    }
+  ]
+}

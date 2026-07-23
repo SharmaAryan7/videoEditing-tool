@@ -1,0 +1,75 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Environment variables
+.env
+.env.*
+
+# VS Code
+.vscode/
+
+# JetBrains
+.idea/
+
+# macOS
+.DS_Store
+
+# Windows
+Thumbs.db
+
+# Python build files
+build/
+dist/
+*.egg-info/
+
+# Logs
+*.log
+
+# Python cache
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Video files
+*.mp4
+*.mov
+*.avi
+*.mkv
+*.webm
+
+# Audio files
+*.wav
+*.mp3
+*.aac
+
+# Generated output
+data/output/
+data/rendered/
+exports/
+
+# Raw media
+data/raw/
+
+# Temporary files
+temp/
+tmp/
+cache/
+
+# Generated analysis (optional)
+# Uncomment these if you don't want generated JSONs in Git
+# data/analysis/
+# data/specs/
+
+# OS files
+Desktop.ini

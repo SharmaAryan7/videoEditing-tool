@@ -1,0 +1,11 @@
+{
+  "video_path": "data\\raw\\clip1.mp4",
+  "duration_seconds": 5.42,
+  "resolution": [
+    720,
+    1280
+  ],
+  "fps": 46.88,
+  "has_audio": true,
+  "silence_gaps": []
+}
