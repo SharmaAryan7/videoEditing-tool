@@ -23,13 +23,6 @@
       }
     },
     {
-      "timestamp": 2,
-      "action": "zoom_in",
-      "parameters": {
-        "duration_seconds": 0.5
-      }
-    },
-    {
       "timestamp": 5.29,
       "action": "cut",
       "parameters": {
@@ -39,9 +32,13 @@
       }
     },
     {
-      "timestamp": 8,
+      "timestamp": 8.66,
       "action": "cut",
-      "parameters": {}
+      "parameters": {
+        "reason": "auto_silence_removal",
+        "gap_end": 10.24,
+        "gap_duration": 1.58
+      }
     },
     {
       "timestamp": 13.45,
@@ -72,11 +69,5 @@
     }
   ],
   "unmapped_instructions": [],
-  "silence_gaps_skipped_due_to_conflict": [
-    {
-      "start": 8.66,
-      "end": 10.24,
-      "duration": 1.58
-    }
-  ]
+  "silence_gaps_skipped_due_to_conflict": []
 }

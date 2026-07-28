@@ -1,7 +1,7 @@
 {
   "source_video": "data/raw/clip3.mp4",
   "original_duration_seconds": 29.03,
-  "final_duration_seconds": 21.0,
+  "final_duration_seconds": 19.42,
   "target_duration_seconds": null,
   "segments_to_keep": [
     {
@@ -14,6 +14,10 @@
     },
     {
       "start": 7.1,
+      "end": 8.66
+    },
+    {
+      "start": 10.24,
       "end": 13.45
     },
     {
@@ -29,25 +33,43 @@
       "end": 29.03
     }
   ],
-  "effects": [
+  "effects": [],
+  "editorial_cut_points": [],
+  "captions": [
     {
-      "action": "zoom_in",
-      "original_timestamp": 2,
-      "new_timestamp": 0.22,
-      "parameters": {
-        "duration_seconds": 0.5
-      },
-      "timestamp_was_clamped": true
+      "original_start": 0.5,
+      "original_end": 2.0,
+      "new_start": 0.0,
+      "new_end": 0.22,
+      "text": "Hey what's up everyone",
+      "was_clamped": true
+    },
+    {
+      "original_start": 2.5,
+      "original_end": 4.8,
+      "new_start": 0.27,
+      "new_end": 2.57,
+      "text": "Today we're testing captions",
+      "was_clamped": false
+    },
+    {
+      "original_start": 9.0,
+      "original_end": 11.2,
+      "new_start": 4.62,
+      "new_end": 5.58,
+      "text": "This one lands after a silence gap",
+      "was_clamped": true
+    },
+    {
+      "original_start": 15.0,
+      "original_end": 17.5,
+      "new_start": 8.09,
+      "new_end": 10.59,
+      "text": "And this is the last caption line",
+      "was_clamped": false
     }
   ],
-  "editorial_cut_points": [
-    {
-      "original_timestamp": 8,
-      "note": "Explicit cut with no defined range \u2014 not deleted. Reserved for future multi-clip logic.",
-      "new_timestamp": 3.96,
-      "timestamp_was_clamped": false
-    }
-  ],
+  "captions_dropped": [],
   "general_instructions": "keep it energetic",
   "unmapped_instructions": []
 }

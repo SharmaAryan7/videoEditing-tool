@@ -6,7 +6,7 @@ Converts the Creative Plan (which mixes real removals and abstract effect
 commands, all on the ORIGINAL video's timeline) into a final, concrete
 Timeline Spec the Executor can follow mechanically with zero interpretation.
 
-Two real jobs happen here:
+Three real jobs happen here:
 
 1. SEGMENT CALCULATION
    Silence-removal "cut" commands (the ones with a gap_end), and now also
@@ -19,6 +19,16 @@ Two real jobs happen here:
    in the final video. Every remaining effect command (zoom_in, add_audio,
    etc.) gets a "new_timestamp" calculated to match its correct position in
    the FINAL, shortened timeline — not just its original position.
+
+3. CAPTION REMAPPING (new)
+   If a captions file (.srt) is provided, each caption's start/end gets
+   remapped the same way effects are — using the same map_original_time_to_new
+   function. A caption is DROPPED entirely if, after remapping, its start
+   and end collapse to the same point (meaning the entire caption fell
+   inside a removed silence gap / trim range — that audio no longer exists
+   in the output, so the caption has nothing to caption). A caption that
+   partially overlaps a removed range is kept but its edges are clamped to
+   whatever survived, rather than guessing.
 
 TRIM HANDLING:
 trim_start at timestamp t means "remove everything before t" -> converted to
@@ -45,6 +55,7 @@ for now since this prototype works with a single source clip.
 
 Expected input:
     data/specs/creative_plan.json
+    (optional) path to a .srt captions file
 
 Expected output:
     data/specs/timeline_spec.json
@@ -52,6 +63,11 @@ Expected output:
 
 import os
 import json
+
+try:
+    from brain.caption_parser import parse_srt
+except ImportError:
+    from caption_parser import parse_srt
 
 SPECS_DIR = os.path.join("data", "specs")
 
@@ -111,33 +127,59 @@ def map_original_time_to_new(original_time, segments_to_keep):
 
     for segment in segments_to_keep:
         if original_time < segment["start"]:
-            # The original timestamp falls before this kept segment entirely,
-            # meaning it was inside a removed range. Clamp to this segment's start.
-            return round(new_time, 2), True  # True = was clamped/adjusted
+            return round(new_time, 2), True
 
         if segment["start"] <= original_time <= segment["end"]:
             new_time += (original_time - segment["start"])
             return round(new_time, 2), False
 
-        # original_time is after this whole segment — add its full duration
         new_time += (segment["end"] - segment["start"])
 
-    # Timestamp is after all kept segments (shouldn't normally happen)
     return round(new_time, 2), True
 
 
-def build_timeline_spec(creative_plan_path):
+def remap_captions(captions, segments_to_keep):
     """
-    Main entry point. Reads the creative plan and produces the final
-    timeline spec, saved to data/specs/timeline_spec.json.
+    Remaps each caption's start/end onto the post-removal timeline.
+    Drops any caption whose remapped start and end collapse to the same
+    point (i.e. the caption's entire original window fell inside a removed
+    range — there's no surviving audio/video left for it to caption).
+    Keeps and clamps captions that only partially overlap a removed range.
+    """
+    remapped = []
+    dropped = []
+
+    for cap in captions:
+        new_start, start_clamped = map_original_time_to_new(cap["start"], segments_to_keep)
+        new_end, end_clamped = map_original_time_to_new(cap["end"], segments_to_keep)
+
+        if new_end <= new_start:
+            dropped.append({**cap, "reason": "Entire caption window fell inside a removed range."})
+            continue
+
+        remapped.append({
+            "original_start": cap["start"],
+            "original_end": cap["end"],
+            "new_start": new_start,
+            "new_end": new_end,
+            "text": cap["text"],
+            "was_clamped": start_clamped or end_clamped,
+        })
+
+    return remapped, dropped
+
+
+def build_timeline_spec(creative_plan_path, captions_file_path=None):
+    """
+    Main entry point. Reads the creative plan (and optionally a .srt
+    captions file) and produces the final timeline spec, saved to
+    data/specs/timeline_spec.json.
     """
     plan = load_json(creative_plan_path)
 
     total_duration = plan["video_duration_seconds"]
     all_commands = plan.get("commands", [])
 
-    # Split commands into: real removals, effect commands, and unresolved
-    # explicit cuts (no gap_end — flagged, not deleted)
     removal_ranges = []
     effect_commands = []
     editorial_cut_points = []
@@ -157,13 +199,9 @@ def build_timeline_spec(creative_plan_path):
                         "Reserved for future multi-clip logic.",
             })
         elif action == "trim_start":
-            # "Remove everything before this timestamp" -> a removal range
-            # from the very start of the video up to the timestamp.
             trim_point = max(0.0, min(cmd["timestamp"], total_duration))
             removal_ranges.append({"start": 0.0, "end": trim_point})
         elif action == "trim_end":
-            # "Remove everything after this timestamp" -> a removal range
-            # from the timestamp to the very end of the video.
             trim_point = max(0.0, min(cmd["timestamp"], total_duration))
             removal_ranges.append({"start": trim_point, "end": total_duration})
         else:
@@ -171,7 +209,6 @@ def build_timeline_spec(creative_plan_path):
 
     segments_to_keep = build_segments_to_keep(total_duration, removal_ranges)
 
-    # Remap every effect command's timestamp to the new, post-removal timeline
     remapped_effects = []
     for cmd in effect_commands:
         new_time, was_clamped = map_original_time_to_new(cmd["timestamp"], segments_to_keep)
@@ -183,13 +220,18 @@ def build_timeline_spec(creative_plan_path):
             "timestamp_was_clamped": was_clamped,
         })
 
-    # Also remap the editorial cut points, for consistency/future use
     for point in editorial_cut_points:
         new_time, was_clamped = map_original_time_to_new(
             point["original_timestamp"], segments_to_keep
         )
         point["new_timestamp"] = new_time
         point["timestamp_was_clamped"] = was_clamped
+
+    remapped_captions = []
+    dropped_captions = []
+    if captions_file_path:
+        raw_captions = parse_srt(captions_file_path)
+        remapped_captions, dropped_captions = remap_captions(raw_captions, segments_to_keep)
 
     new_total_duration = sum(s["end"] - s["start"] for s in segments_to_keep)
 
@@ -201,6 +243,8 @@ def build_timeline_spec(creative_plan_path):
         "segments_to_keep": segments_to_keep,
         "effects": remapped_effects,
         "editorial_cut_points": editorial_cut_points,
+        "captions": remapped_captions,
+        "captions_dropped": dropped_captions,
         "general_instructions": plan.get("general_instructions", ""),
         "unmapped_instructions": plan.get("unmapped_instructions", []),
     }
@@ -217,11 +261,20 @@ def build_timeline_spec(creative_plan_path):
     print(f"   Original duration: {total_duration}s → Final duration: {round(new_total_duration, 2)}s")
     if editorial_cut_points:
         print(f"   ⚠️  {len(editorial_cut_points)} explicit cut(s) flagged but not deleted (see editorial_cut_points)")
+    if captions_file_path:
+        print(f"   Captions kept: {len(remapped_captions)}, dropped: {len(dropped_captions)}")
 
     return timeline_spec
 
 
 if __name__ == "__main__":
     creative_plan_path = os.path.join(SPECS_DIR, "creative_plan.json")
-    spec = build_timeline_spec(creative_plan_path)
+
+    # Optional: test caption remapping by pointing this at the sample .srt
+    # (or your real one, once you have it). Leave as None to skip captions
+    # entirely — everything else behaves exactly as before.
+    test_captions_path = os.path.join("data", "raw", "sample_captions.srt")
+    captions_arg = test_captions_path if os.path.exists(test_captions_path) else None
+
+    spec = build_timeline_spec(creative_plan_path, captions_file_path=captions_arg)
     print(json.dumps(spec, indent=2))

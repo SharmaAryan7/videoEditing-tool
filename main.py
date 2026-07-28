@@ -5,37 +5,55 @@ PURPOSE:
 Orchestrates the full pipeline end-to-end so you don't have to manually run
 each brain/ script and hand-edit paths between steps:
 
+    0. workspace cleanup   -> wipes leftover files from the PREVIOUS run
+                               (data/analysis, data/specs, data/output,
+                               data/qc_reports) so the folder never piles up.
+                               We don't keep history yet (no database), so
+                               this is our temporary "clean slate every run"
+                               approach. Your raw uploads (data/raw/) are
+                               NEVER touched by this step.
     1. footage_analyzer   -> data/analysis/<clip>_analysis.json
     2. prompt_enhancer    -> data/specs/enhanced_prompt.json
     3. creative_planner   -> data/specs/creative_plan.json
     4. timeline_spec_builder -> data/specs/timeline_spec.json
+                               (now also remaps captions, if --captions given)
     5. executor           -> data/output/<clip>_final.mp4
+                               (now also burns in captions, if provided)
+    6. quality_checks     -> data/qc_reports/<clip>_qc_report.json
 
 Each stage's output file is exactly what the next stage expects as input —
 this script just calls them in order and passes the right paths along,
-matching each module's existing function signature. No stage's logic was
-changed to build this.
+matching each module's existing function signature.
 
 USAGE:
     python main.py --video data/raw/clip3.mp4 --prompt "at 2 seconds add a quick zoom in..."
     python main.py --video data/raw/clip3.mp4 --prompt-file my_prompt.txt
+    python main.py --video data/raw/clip3.mp4 --prompt "..." --captions data/raw/clip3.srt
     python main.py --video data/raw/clip3.mp4 --prompt "..." --skip-render
+    python main.py --video data/raw/clip3.mp4 --prompt "..." --skip-cleanup
+
+    Multiple clips (joined in the order given, before the rest of the
+    pipeline runs on the combined result — see executor/clip_sequencer.py):
+    python main.py --video data/raw/clip1.mp4 data/raw/clip2.mp4 --prompt "..."
 
 FLAGS:
-    --video PATH        Required. Path to the raw source clip.
-    --prompt TEXT        The casual editing instructions, as a string.
-    --prompt-file PATH    Same as --prompt, but read from a text file
-                          (use this for long/multi-line prompts).
-    --skip-render         Run stages 1-4 only and stop before executor.py.
-                          Useful for reviewing timeline_spec.json before
-                          committing to a render.
-    --output PATH         Optional. Custom path for the final rendered video
-                          (default: data/output/<clip>_final.mp4).
+    --video PATH          Required. Path to the raw source clip.
+    --prompt TEXT          The casual editing instructions, as a string.
+    --prompt-file PATH      Same as --prompt, but read from a text file
+                            (use this for long/multi-line prompts).
+    --captions PATH         Optional. Path to a .srt captions file. If given,
+                            captions are remapped to the edited timeline and
+                            burned into the final render.
+    --skip-render           Run stages 1-4 only and stop before executor.py.
+                            Useful for reviewing timeline_spec.json before
+                            committing to a render.
+    --skip-cleanup          Don't wipe previous run's intermediate files
+                            before starting. Use this if you want to inspect
+                            a previous run's output before it's overwritten.
+    --output PATH           Optional. Custom path for the final rendered video
+                            (default: data/output/<clip>_final.mp4).
 
-Exactly one of --prompt / --prompt-file is required unless --skip-render
-is combined with re-running only earlier stages is desired — this script
-still always requires a prompt today, since creative_planner needs
-enhanced_prompt.json to exist.
+Exactly one of --prompt / --prompt-file is required.
 
 NOTE: prompt_enhancer.py needs a GEMINI_API_KEY in a .env file at the repo
 root. If it's missing, this script will stop with a clear error before
@@ -46,6 +64,12 @@ import os
 import sys
 import argparse
 
+try:
+    from config.workspace_manager import clear_workspace
+except ImportError:
+    from workspace_manager import clear_workspace
+
+from executor.clip_sequencer import sequence_clips
 from brain.footage_analyzer import analyze_footage, ANALYSIS_DIR
 from brain.prompt_enhancer import enhance_prompt, SPECS_DIR as ENHANCER_SPECS_DIR
 from brain.creative_planner import build_creative_plan
@@ -56,11 +80,17 @@ SPECS_DIR = os.path.join("data", "specs")
 
 def parse_args():
     parser = argparse.ArgumentParser(description="Run the full video-editing pipeline end-to-end.")
-    parser.add_argument("--video", required=True, help="Path to the raw source clip, e.g. data/raw/clip3.mp4")
+    parser.add_argument("--video", required=True, nargs="+",
+                         help="Path(s) to the raw source clip(s), in sequence order. "
+                              "One path = single clip. Multiple paths = joined in the "
+                              "order given, e.g. --video data/raw/clip1.mp4 data/raw/clip2.mp4")
     parser.add_argument("--prompt", help="Casual editing instructions as a plain string.")
     parser.add_argument("--prompt-file", help="Path to a text file containing the editing instructions.")
+    parser.add_argument("--captions", help="Path to a .srt captions file (optional).")
     parser.add_argument("--skip-render", action="store_true",
                          help="Stop after building timeline_spec.json; don't run the executor.")
+    parser.add_argument("--skip-cleanup", action="store_true",
+                         help="Don't wipe previous run's intermediate files before starting.")
     parser.add_argument("--output", help="Custom output path for the final rendered video.")
     args = parser.parse_args()
 
@@ -68,6 +98,8 @@ def parse_args():
         parser.error("You must provide either --prompt or --prompt-file.")
     if args.prompt and args.prompt_file:
         parser.error("Provide only one of --prompt or --prompt-file, not both.")
+    if args.captions and not os.path.exists(args.captions):
+        parser.error(f"Captions file not found: {args.captions}")
 
     return args
 
@@ -88,14 +120,30 @@ def banner(step_number, title):
 
 
 def run_pipeline(args):
-    if not os.path.exists(args.video):
-        raise FileNotFoundError(f"Video file not found: {args.video}")
+    for path in args.video:
+        if not os.path.exists(path):
+            raise FileNotFoundError(f"Video file not found: {path}")
 
-    clip_name = os.path.splitext(os.path.basename(args.video))[0]
+    # ---- Step 0: Workspace Cleanup ----
+    if not args.skip_cleanup:
+        banner(0, "Clearing previous run's intermediate files")
+        clear_workspace(clear_raw=False)
+    else:
+        print("\n(--skip-cleanup set — leaving previous run's files in place)")
+
+    # ---- Step 0.5: Clip Sequencing (only runs if multiple clips given) ----
+    if len(args.video) > 1:
+        banner("0.5", f"Sequencing {len(args.video)} clips into one combined video")
+        video_path, boundaries = sequence_clips(args.video, job_name="job")
+        print(f"Clip boundaries: {boundaries}")
+    else:
+        video_path = args.video[0]
+
+    clip_name = os.path.splitext(os.path.basename(video_path))[0]
 
     # ---- Step 1: Footage Analyzer ----
     banner(1, "Analyzing footage (metadata + silence gaps)")
-    analyze_footage(args.video)
+    analyze_footage(video_path)
     analysis_path = os.path.join(ANALYSIS_DIR, f"{clip_name}_analysis.json")
 
     # ---- Step 2: Prompt Enhancer ----
@@ -110,8 +158,8 @@ def run_pipeline(args):
     creative_plan_path = os.path.join(SPECS_DIR, "creative_plan.json")
 
     # ---- Step 4: Timeline Spec Builder ----
-    banner(4, "Building final timeline spec (segments + remapped timestamps)")
-    build_timeline_spec(creative_plan_path)
+    banner(4, "Building final timeline spec (segments + remapped timestamps + captions)")
+    build_timeline_spec(creative_plan_path, captions_file_path=args.captions)
     timeline_spec_path = os.path.join(SPECS_DIR, "timeline_spec.json")
 
     if args.skip_render:
@@ -120,8 +168,6 @@ def run_pipeline(args):
         return
 
     # ---- Step 5: Executor ----
-    # Imported here, not at module top, so --skip-render runs don't require
-    # moviepy's heavier render-path dependencies to even be importable.
     from executor.executor import build_video
 
     banner(5, "Rendering final video")

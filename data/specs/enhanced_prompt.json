@@ -2,20 +2,8 @@
   "target_duration_seconds": null,
   "commands": [
     {
-      "timestamp": 0,
+      "timestamp": 0.0,
       "action": "remove_silence",
-      "parameters": {}
-    },
-    {
-      "timestamp": 2,
-      "action": "zoom_in",
-      "parameters": {
-        "duration_seconds": 0.5
-      }
-    },
-    {
-      "timestamp": 8,
-      "action": "cut",
       "parameters": {}
     }
   ],

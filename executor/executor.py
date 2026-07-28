@@ -6,7 +6,7 @@ This is the REAL executor. It reads a finished data/specs/timeline_spec.json
 (produced by brain/timeline_spec_builder.py) and renders it into an actual
 video file with MoviePy — no more hardcoded test values.
 
-It does two jobs:
+It does three jobs:
 
 1. ASSEMBLE THE BASE TIMELINE
    Cuts the source video down to exactly the `segments_to_keep` ranges and
@@ -20,6 +20,14 @@ It does two jobs:
    inside, slices that segment at the effect's local start/end, and applies
    the concrete MoviePy operation to just that slice.
 
+3. BURN IN CAPTIONS (new)
+   Every entry in `captions` already carries new_start/new_end — its correct
+   position on the POST-removal timeline (computed by timeline_spec_builder,
+   including dropping/clamping captions that overlapped removed silence).
+   This stage draws each one as a text overlay at the bottom of the frame
+   for its new_start -> new_end window, composited on top of the finished
+   (effects-applied) timeline.
+
 SUPPORTED EFFECTS (in this MVP):
     zoom_in / zoom_out   -> time-varying resize, center-cropped to keep frame
                              size constant (via CompositeVideoClip)
@@ -27,6 +35,15 @@ SUPPORTED EFFECTS (in this MVP):
     speed_up / slow_down  -> vfx.MultiplySpeed(factor) over `duration_seconds`
     add_audio             -> overlays an external audio file at new_timestamp
                              (does not require slicing video, just audio mix)
+
+CAPTION STYLING (defaults, not yet user-configurable — flagged for later):
+    Font: first available of a short list of common system font files
+          (Windows Arial Bold, macOS Arial Bold, Linux DejaVu Sans Bold).
+          If NONE of these exist on the machine, captions are skipped
+          entirely with a warning — never crashes the render over styling.
+    Size: 5% of video height
+    Color: white text, black stroke, for readability over any footage
+    Position: horizontally centered, bottom ~10% of frame
 
 NOT YET HANDLED (flagged on purpose, not hidden):
     - `trim_start` / `trim_end` commands, if present in `effects`, are
@@ -42,6 +59,10 @@ NOT YET HANDLED (flagged on purpose, not hidden):
       does not recursively re-remap timestamps after a speed change — flagged,
       not silently wrong. Keep speed changes near the end of a clip, or as
       the last effect, to avoid this in practice.
+    - Captions with a very short surviving duration (e.g. most of their
+      original window fell inside a removed silence gap) are still rendered
+      as-is, even if too brief to comfortably read. No minimum-duration
+      enforcement yet — flagged, not fixed.
 
 DEFAULTS (used when a parameter isn't specified):
     zoom_amount (zoom_in/zoom_out): 0.15 (15% zoom over the effect window)
@@ -69,6 +90,7 @@ import warnings
 from moviepy import (
     VideoFileClip,
     AudioFileClip,
+    TextClip,
     CompositeVideoClip,
     CompositeAudioClip,
     concatenate_videoclips,
@@ -92,6 +114,19 @@ AUDIO_OVERLAY_EFFECTS = {"add_audio"}
 # Effects seen in the spec but not implemented — skipped with a warning,
 # never silently ignored.
 KNOWN_UNSUPPORTED_EFFECTS = {"trim_start", "trim_end"}
+
+# Caption styling defaults — first existing font wins. Flagged as a future
+# configuration point (config/editing_rules.json is the natural home for
+# this once we get there).
+CAPTION_FONT_CANDIDATES = [
+    r"C:\Windows\Fonts\arialbd.ttf",
+    r"C:\Windows\Fonts\Arial Bold.ttf",
+    "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+]
+CAPTION_FONT_SIZE_RATIO = 0.05      # relative to video height
+CAPTION_BOTTOM_MARGIN_RATIO = 0.10  # relative to video height
+CAPTION_STROKE_WIDTH = 2
 
 
 # ---------------------------------------------------------------------------
@@ -131,6 +166,15 @@ def resolve_audio_asset_path(audio_file):
         f"add_audio file '{audio_file}' not found in '{AUDIO_ASSETS_DIR}' or "
         f"as a literal path. Skipping this audio overlay."
     )
+    return None
+
+
+def find_caption_font():
+    """Returns the first existing font file from CAPTION_FONT_CANDIDATES,
+    or None if none exist on this machine."""
+    for path in CAPTION_FONT_CANDIDATES:
+        if os.path.exists(path):
+            return path
     return None
 
 
@@ -187,8 +231,6 @@ def assign_effects_to_segments(records, effects):
         ts = effect["new_timestamp"]
         placed = False
         for record in records:
-            # Use <= on new_end to catch an effect landing exactly on the
-            # final segment's end (edge case from clamping).
             if record["new_start"] <= ts < record["new_end"] or (
                 ts == record["new_end"] and record is records[-1]
             ):
@@ -280,9 +322,8 @@ def process_segment(record):
         duration = _get_duration(params)
         local_end = min(local_start + duration, clip.duration)
         if local_end <= local_start:
-            continue  # zero-length window after clamping to clip end — nothing to do
+            continue
 
-        # Untouched piece before this effect's window
         if local_start > cursor:
             pieces.append(clip.subclipped(cursor, local_start))
 
@@ -301,7 +342,6 @@ def process_segment(record):
         pieces.append(window_clip)
         cursor = local_end
 
-    # Untouched tail after the last effect
     if cursor < clip.duration:
         pieces.append(clip.subclipped(cursor, clip.duration))
 
@@ -346,6 +386,62 @@ def build_audio_overlay_clips(effects):
 
 
 # ---------------------------------------------------------------------------
+# Captions (new)
+# ---------------------------------------------------------------------------
+
+def build_caption_clips(captions, video_size):
+    """
+    Builds a positioned TextClip for each caption entry, ready to be
+    composited on top of the finished timeline. Returns an empty list
+    (with a warning) if no usable font is found on this machine — captions
+    are supplementary and should never crash the whole render.
+    """
+    if not captions:
+        return []
+
+    font_path = find_caption_font()
+    if font_path is None:
+        warnings.warn(
+            "No caption font file found on this machine (checked: "
+            f"{CAPTION_FONT_CANDIDATES}). Skipping all captions."
+        )
+        return []
+
+    width, height = video_size
+    font_size = max(12, int(height * CAPTION_FONT_SIZE_RATIO))
+    bottom_margin = int(height * CAPTION_BOTTOM_MARGIN_RATIO)
+
+    clips = []
+    for cap in captions:
+        duration = round(cap["new_end"] - cap["new_start"], 2)
+        if duration <= 0:
+            continue  # shouldn't happen (timeline_spec_builder already drops these), but never trust blindly
+
+        try:
+            text_clip = (
+                TextClip(
+                    font=font_path,
+                    text=cap["text"],
+                    font_size=font_size,
+                    color="white",
+                    stroke_color="black",
+                    stroke_width=CAPTION_STROKE_WIDTH,
+                    method="caption",
+                    size=(int(width * 0.9), None),  # wrap within 90% of frame width
+                    text_align="center",
+                )
+                .with_start(cap["new_start"])
+                .with_duration(duration)
+                .with_position(("center", height - bottom_margin - font_size * 2))
+            )
+            clips.append(text_clip)
+        except Exception as e:
+            warnings.warn(f"Could not render caption '{cap['text'][:30]}...': {e}. Skipping this caption.")
+
+    return clips
+
+
+# ---------------------------------------------------------------------------
 # Main entry point
 # ---------------------------------------------------------------------------
 
@@ -377,6 +473,15 @@ def build_video(timeline_spec_path, output_path=None):
 
     print("Concatenating segments into final timeline...")
     final_clip = concatenate_videoclips(processed_clips)
+
+    # Captions: composited on top of the finished (effects-applied) timeline
+    captions = spec.get("captions", [])
+    if captions:
+        print(f"Building {len(captions)} caption clip(s)...")
+        caption_clips = build_caption_clips(captions, final_clip.size)
+        if caption_clips:
+            print(f"Compositing {len(caption_clips)} caption(s) onto the timeline...")
+            final_clip = CompositeVideoClip([final_clip, *caption_clips])
 
     audio_overlays = build_audio_overlay_clips(effects)
     if audio_overlays:

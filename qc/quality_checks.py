@@ -35,6 +35,26 @@ CHECKS PERFORMED:
                               map them) and editorial_cut_points (explicit
                               cuts timeline_spec_builder didn't delete,
                               per its own documented assumption).
+    7. Caption alignment (new) - for each caption in timeline_spec.json,
+                              samples the RENDERED audio at that caption's
+                              window and flags it if there's no real audio
+                              energy present — a proxy for "this caption is
+                              displaying over silence," which usually means
+                              a timestamp-remapping mistake, NOT a subtle
+                              word-level mistiming issue (see the important
+                              limitation noted below).
+
+IMPORTANT LIMITATION ON CHECK 7 (flagged honestly, not oversold):
+This pipeline does NOT run its own speech-to-text — captions are provided
+by the user, by design (see brain/caption_parser.py). That means this check
+can ONLY verify "is there audio happening during this caption's window,"
+NOT "does the caption's TEXT actually match what's being said at that exact
+moment." It will catch gross misalignment (e.g. a caption ending up over a
+silent/cut section due to a remapping bug), but it cannot confirm word-level
+sync. True forced-alignment verification would require adding real speech
+timing analysis back into the pipeline specifically for this cross-check —
+a real, separate piece of future work, not something this check secretly
+does today.
 
 Each check reports one of: PASS, WARN, FAIL.
     FAIL = something is objectively broken (file won't open, no video track)
@@ -55,12 +75,15 @@ Expected output:
 
 import os
 import json
+import warnings
 
 QC_REPORTS_DIR = os.path.join("data", "qc_reports")
+TEMP_AUDIO_DIR = os.path.join("data", "qc_reports", "_temp_audio")
 
 DURATION_TOLERANCE_SECONDS = 0.5   # matches executor.py's own drift-warning threshold
 TARGET_VERTICAL_ASPECT = 9 / 16
 ASPECT_TOLERANCE = 0.03            # ~3% wiggle room before flagging as "not vertical"
+CAPTION_SILENCE_THRESH_DB = -40    # matches footage_analyzer's silence threshold
 
 
 def load_json(path):
@@ -204,6 +227,84 @@ def check_manual_review_items(timeline_spec):
     return {"status": "WARN", "detail": f"{len(items)} item(s) need manual review.", "items": items}
 
 
+def check_caption_alignment(rendered_video_path, captions, silence_thresh_db=CAPTION_SILENCE_THRESH_DB):
+    """
+    For each caption, samples the RENDERED video's actual audio during that
+    caption's [new_start, new_end] window and checks whether there's real
+    audio energy present (i.e. NOT silence).
+
+    This is a PROXY check, not a guarantee of correct word-level sync — see
+    the module docstring's "IMPORTANT LIMITATION" note. It catches gross
+    misalignment (a caption sitting over a silent/cut stretch), which is the
+    most likely real bug this pipeline could introduce, given that timestamp
+    remapping is the trickiest math in the whole system.
+    """
+    if not captions:
+        return {"status": "PASS", "detail": "No captions to check."}
+
+    from moviepy import VideoFileClip
+    from pydub import AudioSegment
+
+    os.makedirs(TEMP_AUDIO_DIR, exist_ok=True)
+    temp_wav_path = os.path.join(TEMP_AUDIO_DIR, "qc_caption_audio_temp.wav")
+
+    clip = VideoFileClip(rendered_video_path)
+    if clip.audio is None:
+        clip.close()
+        return {
+            "status": "WARN",
+            "detail": "Rendered video has no audio track at all — cannot check caption alignment against audio.",
+        }
+
+    try:
+        clip.audio.write_audiofile(temp_wav_path, logger=None)
+    finally:
+        clip.close()
+
+    try:
+        audio = AudioSegment.from_wav(temp_wav_path)
+    finally:
+        if os.path.exists(temp_wav_path):
+            os.remove(temp_wav_path)
+
+    flagged = []
+    for cap in captions:
+        start_ms = int(cap["new_start"] * 1000)
+        end_ms = int(cap["new_end"] * 1000)
+        start_ms = max(0, start_ms)
+        end_ms = min(len(audio), end_ms)
+
+        if end_ms <= start_ms:
+            flagged.append(
+                f"Caption \"{cap['text'][:40]}\" at {cap['new_start']}s–{cap['new_end']}s has an "
+                f"invalid/zero-length window in the rendered audio — check for an off-by-rounding bug."
+            )
+            continue
+
+        window = audio[start_ms:end_ms]
+        # dBFS on a fully silent (digital zero) segment is -inf; guard against that explicitly
+        loudness = window.dBFS if window.rms > 0 else float("-inf")
+
+        if loudness < silence_thresh_db:
+            flagged.append(
+                f"Caption \"{cap['text'][:40]}\" at {cap['new_start']}s–{cap['new_end']}s shows "
+                f"{round(loudness, 1) if loudness != float('-inf') else 'total silence'} dBFS — "
+                f"no real audio energy detected during this caption's window. Likely a timestamp "
+                f"remapping issue, not just a quiet speaker."
+            )
+
+    if not flagged:
+        return {
+            "status": "PASS",
+            "detail": f"All {len(captions)} caption(s) have real audio energy during their assigned window.",
+        }
+    return {
+        "status": "WARN",
+        "detail": f"{len(flagged)} of {len(captions)} caption(s) may be misaligned (displaying over silence).",
+        "items": flagged,
+    }
+
+
 def run_quality_checks(timeline_spec_path, rendered_video_path, source_analysis_path=None, output_report_path=None):
     """
     Main entry point. Runs every check above and saves a combined report.
@@ -219,7 +320,6 @@ def run_quality_checks(timeline_spec_path, rendered_video_path, source_analysis_
     checks["file_integrity"] = check_file_integrity(rendered_video_path)
 
     if checks["file_integrity"]["status"] == "FAIL":
-        # Nothing else can be meaningfully checked without a readable file.
         overall_status = "FAIL"
         report = {
             "rendered_video": rendered_video_path,
@@ -247,6 +347,10 @@ def run_quality_checks(timeline_spec_path, rendered_video_path, source_analysis_
 
     print("Checking for flagged manual-review items...")
     checks["manual_review_items"] = check_manual_review_items(timeline_spec)
+
+    captions = timeline_spec.get("captions", [])
+    print(f"Checking caption alignment ({len(captions)} caption(s))...")
+    checks["caption_alignment"] = check_caption_alignment(rendered_video_path, captions)
 
     statuses = [c["status"] for c in checks.values()]
     if "FAIL" in statuses:
@@ -288,7 +392,6 @@ def _save_and_print(report, rendered_video_path, output_report_path):
 
 
 if __name__ == "__main__":
-    # Test run — adjust these paths to match your actual generated files
     SPECS_DIR = os.path.join("data", "specs")
     ANALYSIS_DIR = os.path.join("data", "analysis")
     OUTPUT_DIR = os.path.join("data", "output")

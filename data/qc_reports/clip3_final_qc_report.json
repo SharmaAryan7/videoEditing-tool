@@ -5,7 +5,7 @@
     "file_integrity": {
       "status": "PASS",
       "detail": "File opens and frames are readable at start, middle, and end.",
-      "duration_seconds": 21.0,
+      "duration_seconds": 19.42,
       "resolution": [
         1280,
         720
@@ -14,7 +14,7 @@
     },
     "duration_accuracy": {
       "status": "PASS",
-      "detail": "Rendered duration 21.0s matches expected 21.0s."
+      "detail": "Rendered duration 19.42s matches expected 19.42s."
     },
     "target_duration": {
       "status": "PASS",
@@ -29,11 +29,12 @@
       "detail": "Source had audio and rendered output still has audio."
     },
     "manual_review_items": {
-      "status": "WARN",
-      "detail": "1 item(s) need manual review.",
-      "items": [
-        "Explicit cut at original t=8s (new t=3.96s) was flagged but NOT deleted from the footage \u2014 no range was given for it. Review manually."
-      ]
+      "status": "PASS",
+      "detail": "No unmapped instructions or unresolved editorial cuts."
+    },
+    "caption_alignment": {
+      "status": "PASS",
+      "detail": "All 4 caption(s) have real audio energy during their assigned window."
     }
   }
 }
