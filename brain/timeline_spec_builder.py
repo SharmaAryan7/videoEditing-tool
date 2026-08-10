@@ -145,6 +145,10 @@ def remap_captions(captions, segments_to_keep):
     point (i.e. the caption's entire original window fell inside a removed
     range — there's no surviving audio/video left for it to caption).
     Keeps and clamps captions that only partially overlap a removed range.
+
+    Preserves any "color" field on each caption (used for per-word colored
+    captions) — this stage only ever touches timing, never caption content
+    or styling.
     """
     remapped = []
     dropped = []
@@ -163,6 +167,7 @@ def remap_captions(captions, segments_to_keep):
             "new_start": new_start,
             "new_end": new_end,
             "text": cap["text"],
+            "color": cap.get("color"),
             "was_clamped": start_clamped or end_clamped,
         })
 
@@ -204,6 +209,10 @@ def build_timeline_spec(creative_plan_path, captions_file_path=None):
         elif action == "trim_end":
             trim_point = max(0.0, min(cmd["timestamp"], total_duration))
             removal_ranges.append({"start": trim_point, "end": total_duration})
+        elif action == "delete_segment":
+            start = max(0.0, min(cmd["timestamp"], total_duration))
+            end = max(start, min(cmd.get("parameters", {}).get("end_timestamp", start), total_duration))
+            removal_ranges.append({"start": start, "end": end})
         else:
             effect_commands.append(cmd)
 

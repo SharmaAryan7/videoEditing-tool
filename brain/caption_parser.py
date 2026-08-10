@@ -34,6 +34,12 @@ SRT_TIME_PATTERN = re.compile(
     r"(\d{2}):(\d{2}):(\d{2}),(\d{3})\s*-->\s*(\d{2}):(\d{2}):(\d{2}),(\d{3})"
 )
 
+# Optional embedded color tag, written automatically by the Streamlit UI's
+# per-word color dropdowns (Tab 1) — not something a user needs to type by
+# hand, but plain text either way, so it survives download/re-upload and
+# manual editing without needing a special file format.
+COLOR_TAG_PATTERN = re.compile(r"^<color:([a-zA-Z]+)>(.*)</color>$", re.DOTALL)
+
 
 def _srt_timestamp_to_seconds(hours, minutes, seconds, milliseconds):
     return (
@@ -47,7 +53,12 @@ def _srt_timestamp_to_seconds(hours, minutes, seconds, milliseconds):
 def parse_srt(srt_path):
     """
     Parses an .srt file and returns a list of caption entries:
-    [{"start": seconds, "end": seconds, "text": "..."}]
+    [{"start": seconds, "end": seconds, "text": "...", "color": str or None}]
+
+    If a caption's text is wrapped in <color:NAME>...</color>, the tag is
+    stripped and "color" is set to NAME. Plain captions with no tag get
+    "color": None (fully backward compatible — existing files without any
+    tags parse exactly as before).
 
     Text spanning multiple lines within one caption block is joined with
     a space. Blocks that don't match the expected format are skipped with
@@ -102,10 +113,17 @@ def parse_srt(srt_path):
             )
             continue
 
+        color = None
+        color_match = COLOR_TAG_PATTERN.match(text)
+        if color_match:
+            color = color_match.group(1).lower()
+            text = color_match.group(2).strip()
+
         captions.append({
             "start": round(start_seconds, 2),
             "end": round(end_seconds, 2),
             "text": text,
+            "color": color,
         })
 
     return captions

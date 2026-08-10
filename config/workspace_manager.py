@@ -39,6 +39,7 @@ INTERMEDIATE_DIRS = [
     os.path.join("data", "output"),
     os.path.join("data", "qc_reports"),
     os.path.join("data", "sequenced"),  # combined multi-clip videos — generated, not raw uploads
+    os.path.join("data", "reference_analysis"),  # reference video style profiles — generated, not raw
 ]
 
 # Folders that are NEVER touched unless explicitly requested

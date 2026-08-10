@@ -1,12 +1,6 @@
 {
   "target_duration_seconds": null,
-  "commands": [
-    {
-      "timestamp": 0.0,
-      "action": "remove_silence",
-      "parameters": {}
-    }
-  ],
+  "commands": [],
   "unmapped_instructions": [],
-  "general_instructions": "keep it energetic"
+  "general_instructions": "remove filler words"
 }

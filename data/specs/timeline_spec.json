@@ -1,75 +1,18 @@
 {
   "source_video": "data/raw/clip3.mp4",
   "original_duration_seconds": 29.03,
-  "final_duration_seconds": 19.42,
+  "final_duration_seconds": 29.03,
   "target_duration_seconds": null,
   "segments_to_keep": [
     {
-      "start": 0.77,
-      "end": 0.99
-    },
-    {
-      "start": 2.45,
-      "end": 5.29
-    },
-    {
-      "start": 7.1,
-      "end": 8.66
-    },
-    {
-      "start": 10.24,
-      "end": 13.45
-    },
-    {
-      "start": 14.74,
-      "end": 20.04
-    },
-    {
-      "start": 21.32,
-      "end": 24.06
-    },
-    {
-      "start": 25.48,
+      "start": 0.0,
       "end": 29.03
     }
   ],
   "effects": [],
   "editorial_cut_points": [],
-  "captions": [
-    {
-      "original_start": 0.5,
-      "original_end": 2.0,
-      "new_start": 0.0,
-      "new_end": 0.22,
-      "text": "Hey what's up everyone",
-      "was_clamped": true
-    },
-    {
-      "original_start": 2.5,
-      "original_end": 4.8,
-      "new_start": 0.27,
-      "new_end": 2.57,
-      "text": "Today we're testing captions",
-      "was_clamped": false
-    },
-    {
-      "original_start": 9.0,
-      "original_end": 11.2,
-      "new_start": 4.62,
-      "new_end": 5.58,
-      "text": "This one lands after a silence gap",
-      "was_clamped": true
-    },
-    {
-      "original_start": 15.0,
-      "original_end": 17.5,
-      "new_start": 8.09,
-      "new_end": 10.59,
-      "text": "And this is the last caption line",
-      "was_clamped": false
-    }
-  ],
+  "captions": [],
   "captions_dropped": [],
-  "general_instructions": "keep it energetic",
+  "general_instructions": "remove filler words",
   "unmapped_instructions": []
 }

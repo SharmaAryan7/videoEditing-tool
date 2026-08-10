@@ -5,7 +5,7 @@
     "file_integrity": {
       "status": "PASS",
       "detail": "File opens and frames are readable at start, middle, and end.",
-      "duration_seconds": 19.42,
+      "duration_seconds": 29.03,
       "resolution": [
         1280,
         720
@@ -14,7 +14,7 @@
     },
     "duration_accuracy": {
       "status": "PASS",
-      "detail": "Rendered duration 19.42s matches expected 19.42s."
+      "detail": "Rendered duration 29.03s matches expected 29.03s."
     },
     "target_duration": {
       "status": "PASS",
@@ -34,7 +34,7 @@
     },
     "caption_alignment": {
       "status": "PASS",
-      "detail": "All 4 caption(s) have real audio energy during their assigned window."
+      "detail": "No captions to check."
     }
   }
 }

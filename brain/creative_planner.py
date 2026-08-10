@@ -2,14 +2,16 @@
 creative_planner.py
 
 PURPOSE (Mode 1 only — no independent creative judgment yet):
-Merges two existing structured inputs into one final, conflict-resolved plan:
+Merges structured inputs into one final, conflict-resolved plan:
   1. The user's explicit commands (from prompt_enhancer.py)
   2. Real silence gaps detected in the footage (from footage_analyzer.py)
+  3. Filler words detected via transcript, if requested (filler_word_remover.py)
+  4. Auto-generated pacing beats from reference-video matching, if given
 
-The only real "decision" this stage makes: if the user asked for automatic
-silence removal, it expands that into concrete cut commands at the actual
-detected gap timestamps — but if the user gave an explicit command near one
-of those gaps, the user's explicit instruction wins (not overwritten).
+The only real "decisions" this stage makes: expanding requested automatic
+cleanup (silence removal, filler word removal) into concrete commands at
+real detected timestamps — but any explicit user command near one of those
+always wins (never overwritten).
 
 SCOPE NOTE:
 This version assumes a SINGLE clip as input. Multi-clip ordering/sequencing
@@ -26,6 +28,11 @@ Expected output:
 
 import os
 import json
+
+try:
+    from brain.filler_word_remover import generate_filler_removal_commands
+except ImportError:
+    from filler_word_remover import generate_filler_removal_commands
 
 SPECS_DIR = os.path.join("data", "specs")
 ANALYSIS_DIR = os.path.join("data", "analysis")
@@ -78,10 +85,19 @@ def expand_silence_removal(silence_gaps, explicit_commands):
     return expanded_commands, skipped_gaps
 
 
-def build_creative_plan(enhanced_prompt_path, footage_analysis_path):
+def build_creative_plan(enhanced_prompt_path, footage_analysis_path, auto_pacing_commands_path=None):
     """
     Main entry point. Merges the enhanced prompt's commands with real silence
-    data, resolves conflicts, and saves the final creative plan.
+    data, and optionally with auto-generated pacing commands (from
+    style_matcher.py, based on a reference video's rhythm), resolving
+    conflicts, and saves the final creative plan.
+
+    Priority order when conflicts occur (highest wins):
+        1. Explicit user commands (from the prompt)
+        2. Auto silence-removal cuts
+        3. Auto pacing/beat commands (from reference-video matching)
+    This matches the project's consistent rule: automatic decisions never
+    override explicit human intent.
     """
     enhanced_prompt = load_json(enhanced_prompt_path)
     footage_analysis = load_json(footage_analysis_path)
@@ -110,8 +126,39 @@ def build_creative_plan(enhanced_prompt_path, footage_analysis_path):
             silence_gaps, explicit_commands
         )
 
+    # Filler word removal (new): same trigger pattern as silence removal —
+    # only runs Whisper (expensive) if actually requested. Runs the ACTUAL
+    # raw video, not the analysis JSON, so needs the video path.
+    wants_filler_removal = "filler word" in general_text or "filler-word" in general_text
+    auto_filler_commands = []
+    skipped_filler_commands = []
+    if wants_filler_removal:
+        video_path = footage_analysis.get("video_path")
+        if video_path and os.path.exists(video_path):
+            priority_commands = explicit_commands + auto_silence_commands
+            raw_filler_commands = generate_filler_removal_commands(video_path)
+            for cmd in raw_filler_commands:
+                if has_nearby_explicit_command(cmd["timestamp"], priority_commands):
+                    skipped_filler_commands.append(cmd)
+                else:
+                    auto_filler_commands.append(cmd)
+
+    # Auto pacing commands (new): only kept if they don't conflict with
+    # either explicit commands OR the real silence cuts we just computed —
+    # a reference-derived zoom landing exactly on a cut point makes no sense.
+    auto_pacing_commands = []
+    skipped_pacing_commands = []
+    if auto_pacing_commands_path and os.path.exists(auto_pacing_commands_path):
+        raw_pacing_commands = load_json(auto_pacing_commands_path)
+        priority_commands = explicit_commands + auto_silence_commands
+        for cmd in raw_pacing_commands:
+            if has_nearby_explicit_command(cmd["timestamp"], priority_commands):
+                skipped_pacing_commands.append(cmd)
+            else:
+                auto_pacing_commands.append(cmd)
+
     # Merge and sort everything by timestamp
-    final_commands = explicit_commands + auto_silence_commands
+    final_commands = explicit_commands + auto_silence_commands + auto_filler_commands + auto_pacing_commands
     final_commands.sort(key=lambda cmd: cmd["timestamp"])
 
     creative_plan = {
@@ -122,6 +169,8 @@ def build_creative_plan(enhanced_prompt_path, footage_analysis_path):
         "commands": final_commands,
         "unmapped_instructions": enhanced_prompt.get("unmapped_instructions", []),
         "silence_gaps_skipped_due_to_conflict": skipped_gaps,
+        "filler_words_skipped_due_to_conflict": skipped_filler_commands,
+        "auto_pacing_commands_skipped_due_to_conflict": skipped_pacing_commands,
     }
 
     os.makedirs(SPECS_DIR, exist_ok=True)
@@ -134,6 +183,12 @@ def build_creative_plan(enhanced_prompt_path, footage_analysis_path):
     print(f"   Total commands: {len(final_commands)}")
     if skipped_gaps:
         print(f"   Skipped {len(skipped_gaps)} silence gap(s) due to user command conflict")
+    if auto_filler_commands:
+        print(f"   Removed {len(auto_filler_commands)} filler word(s)")
+    if auto_pacing_commands:
+        print(f"   Added {len(auto_pacing_commands)} auto-pacing beat(s) from reference matching")
+    if skipped_pacing_commands:
+        print(f"   Skipped {len(skipped_pacing_commands)} auto-pacing beat(s) due to conflict")
 
     return creative_plan
 

@@ -36,6 +36,11 @@ USAGE:
     pipeline runs on the combined result — see executor/clip_sequencer.py):
     python main.py --video data/raw/clip1.mp4 data/raw/clip2.mp4 --prompt "..."
 
+    Reference-video style matching (analyzes the reference's cut rhythm and
+    auto-generates zoom beats to match it on the raw footage — see
+    brain/reference_analyzer.py and brain/style_matcher.py):
+    python main.py --video data/raw/clip3.mp4 --prompt "..." --reference data/raw/clip4.mp4
+
 FLAGS:
     --video PATH          Required. Path to the raw source clip.
     --prompt TEXT          The casual editing instructions, as a string.
@@ -71,6 +76,9 @@ except ImportError:
 
 from executor.clip_sequencer import sequence_clips
 from brain.footage_analyzer import analyze_footage, ANALYSIS_DIR
+from brain.reference_analyzer import analyze_reference_video, REFERENCE_ANALYSIS_DIR
+from brain.style_matcher import generate_pacing_commands
+from config.feature_backlog import log_unmapped_requests
 from brain.prompt_enhancer import enhance_prompt, SPECS_DIR as ENHANCER_SPECS_DIR
 from brain.creative_planner import build_creative_plan
 from brain.timeline_spec_builder import build_timeline_spec
@@ -87,6 +95,8 @@ def parse_args():
     parser.add_argument("--prompt", help="Casual editing instructions as a plain string.")
     parser.add_argument("--prompt-file", help="Path to a text file containing the editing instructions.")
     parser.add_argument("--captions", help="Path to a .srt captions file (optional).")
+    parser.add_argument("--reference", help="Path to a reference video (optional). If given, its cut "
+                                              "rhythm is analyzed and matched via auto-generated zoom beats.")
     parser.add_argument("--skip-render", action="store_true",
                          help="Stop after building timeline_spec.json; don't run the executor.")
     parser.add_argument("--skip-cleanup", action="store_true",
@@ -100,6 +110,8 @@ def parse_args():
         parser.error("Provide only one of --prompt or --prompt-file, not both.")
     if args.captions and not os.path.exists(args.captions):
         parser.error(f"Captions file not found: {args.captions}")
+    if args.reference and not os.path.exists(args.reference):
+        parser.error(f"Reference video not found: {args.reference}")
 
     return args
 
@@ -146,6 +158,18 @@ def run_pipeline(args):
     analyze_footage(video_path)
     analysis_path = os.path.join(ANALYSIS_DIR, f"{clip_name}_analysis.json")
 
+    # ---- Step 1.5: Reference Video Matching (only runs if --reference given) ----
+    auto_pacing_commands_path = None
+    if args.reference:
+        banner("1.5", "Analyzing reference video's cut rhythm")
+        reference_profile = analyze_reference_video(args.reference)
+        ref_name = os.path.splitext(os.path.basename(args.reference))[0]
+        reference_profile_path = os.path.join(REFERENCE_ANALYSIS_DIR, f"{ref_name}_reference_profile.json")
+
+        print("Generating auto-pacing beats to match reference rhythm...")
+        generate_pacing_commands(reference_profile_path, analysis_path)
+        auto_pacing_commands_path = os.path.join(SPECS_DIR, "auto_pacing_commands.json")
+
     # ---- Step 2: Prompt Enhancer ----
     banner(2, "Translating prompt into structured commands")
     prompt_text = load_prompt_text(args)
@@ -153,8 +177,9 @@ def run_pipeline(args):
     enhanced_prompt_path = os.path.join(ENHANCER_SPECS_DIR, "enhanced_prompt.json")
 
     # ---- Step 3: Creative Planner ----
-    banner(3, "Merging commands with real silence data")
-    build_creative_plan(enhanced_prompt_path, analysis_path)
+    banner(3, "Merging commands with real silence data" + (" + reference pacing" if auto_pacing_commands_path else ""))
+    plan = build_creative_plan(enhanced_prompt_path, analysis_path, auto_pacing_commands_path)
+    log_unmapped_requests(plan.get("unmapped_instructions", []), source_video=video_path)
     creative_plan_path = os.path.join(SPECS_DIR, "creative_plan.json")
 
     # ---- Step 4: Timeline Spec Builder ----
